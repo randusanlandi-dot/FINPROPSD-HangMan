@@ -4,86 +4,80 @@ use ieee.numeric_std.all;
 
 entity button_1key_ctrl is
     generic (
-        CLK_FREQ_HZ   : positive := 25_000_000;
-        DEBOUNCE_MS   : positive := 20;
-        LONG_PRESS_MS : positive := 700;
-        ACTIVE_LOW    : boolean  := true
+        CLK_FREQ_HZ : positive := 25_000_000;
+        DEBOUNCE_MS : positive := 20;
+        ACTIVE_LOW  : boolean  := true
     );
     port (
         clk           : in  std_logic;
         rst           : in  std_logic;
-        btn_raw       : in  std_logic;
-        shuffle_pulse : out std_logic;
+        btn_next      : in  std_logic;
+        btn_prev      : in  std_logic;
+        btn_confirm   : in  std_logic;
+        next_pulse    : out std_logic;
+        prev_pulse    : out std_logic;
         confirm_pulse : out std_logic;
         btn_held      : out std_logic
     );
 end entity button_1key_ctrl;
 
 architecture rtl of button_1key_ctrl is
-    constant DEBOUNCE_MAX   : natural := (CLK_FREQ_HZ / 1000) * DEBOUNCE_MS;
-    constant LONG_PRESS_MAX : natural := (CLK_FREQ_HZ / 1000) * LONG_PRESS_MS;
+    constant DEBOUNCE_MAX : natural := (CLK_FREQ_HZ / 1000) * DEBOUNCE_MS;
 
-    signal sync_ff       : std_logic_vector(1 downto 0) := (others => '0');
-    signal btn_norm      : std_logic := '0';
-    signal btn_debounced : std_logic := '0';
-    signal btn_prev      : std_logic := '0';
+    type cnt_arr_t is array (0 to 2) of natural range 0 to DEBOUNCE_MAX;
 
-    signal db_cnt        : natural range 0 to DEBOUNCE_MAX := 0;
-    signal hold_cnt      : natural range 0 to LONG_PRESS_MAX := 0;
-    signal long_fired    : std_logic := '0';
+    signal raw_vec   : std_logic_vector(2 downto 0);
+    signal sync_ff0  : std_logic_vector(2 downto 0) := (others => '0');
+    signal sync_ff1  : std_logic_vector(2 downto 0) := (others => '0');
+    signal norm_vec  : std_logic_vector(2 downto 0);
+    signal db_vec    : std_logic_vector(2 downto 0) := (others => '0');
+    signal prev_vec  : std_logic_vector(2 downto 0) := (others => '0');
+    signal db_cnt    : cnt_arr_t := (others => 0);
 begin
 
-    btn_norm <= (not sync_ff(1)) when ACTIVE_LOW else sync_ff(1);
-    btn_held <= btn_debounced;
+    raw_vec  <= btn_confirm & btn_prev & btn_next;
+    norm_vec <= (not sync_ff1) when ACTIVE_LOW else sync_ff1;
+    btn_held <= db_vec(0) or db_vec(1) or db_vec(2);
 
     process(clk)
     begin
         if rising_edge(clk) then
             if rst = '1' then
-                sync_ff       <= (others => '1') when ACTIVE_LOW else (others => '0');
-                btn_debounced <= '0';
-                btn_prev      <= '0';
-                db_cnt        <= 0;
-                hold_cnt      <= 0;
-                long_fired    <= '0';
-                shuffle_pulse <= '0';
+                if ACTIVE_LOW then
+                    sync_ff0 <= (others => '1');
+                    sync_ff1 <= (others => '1');
+                else
+                    sync_ff0 <= (others => '0');
+                    sync_ff1 <= (others => '0');
+                end if;
+                db_vec        <= (others => '0');
+                prev_vec      <= (others => '0');
+                db_cnt        <= (others => 0);
+                next_pulse    <= '0';
+                prev_pulse    <= '0';
                 confirm_pulse <= '0';
             else
+                sync_ff0 <= raw_vec;
+                sync_ff1 <= sync_ff0;
 
-                sync_ff <= sync_ff(0) & btn_raw;
+                prev_vec <= db_vec;
 
-                if btn_norm /= btn_debounced then
-                    if db_cnt = DEBOUNCE_MAX then
-                        btn_debounced <= btn_norm;
-                        db_cnt        <= 0;
+                for i in 0 to 2 loop
+                    if norm_vec(i) /= db_vec(i) then
+                        if db_cnt(i) = DEBOUNCE_MAX then
+                            db_vec(i) <= norm_vec(i);
+                            db_cnt(i) <= 0;
+                        else
+                            db_cnt(i) <= db_cnt(i) + 1;
+                        end if;
                     else
-                        db_cnt <= db_cnt + 1;
+                        db_cnt(i) <= 0;
                     end if;
-                else
-                    db_cnt <= 0;
-                end if;
+                end loop;
 
-                shuffle_pulse <= '0';
-                confirm_pulse <= '0';
-                btn_prev      <= btn_debounced;
-
-                if btn_debounced = '1' then
-                    if hold_cnt < LONG_PRESS_MAX then
-                        hold_cnt <= hold_cnt + 1;
-                    elsif long_fired = '0' then
-
-                        confirm_pulse <= '1';
-                        long_fired    <= '1';
-                    end if;
-                else
-
-                    if btn_prev = '1' and long_fired = '0' then
-
-                        shuffle_pulse <= '1';
-                    end if;
-                    hold_cnt   <= 0;
-                    long_fired <= '0';
-                end if;
+                next_pulse    <= db_vec(0) and (not prev_vec(0));
+                prev_pulse    <= db_vec(1) and (not prev_vec(1));
+                confirm_pulse <= db_vec(2) and (not prev_vec(2));
             end if;
         end if;
     end process;
