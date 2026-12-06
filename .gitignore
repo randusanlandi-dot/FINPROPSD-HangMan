@@ -1,0 +1,22 @@
+# Vivado-generated project and run data
+.Xil/
+*.cache/
+*.gen/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+
+# Vivado session and generated output files
+*.jou
+*.log
+*.str
+*.backup.*
+*.bit
+*.bin
+*.ltx
+*.dcp
+*.wdb
+*.rpt
+
+# heeheeheehaw
